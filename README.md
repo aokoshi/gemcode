@@ -57,7 +57,7 @@ It is engineered from first principles around **strict anti-token-bloat architec
 ## Installation
 
 ### Option A: Download from Releases (v1.0.0)
-1. Download `gemcode-1.0.0-py3-none-any.whl` from the [Releases page](https://github.com/YOUR_USERNAME/gemcode/releases).
+1. Download `gemcode-1.0.0-py3-none-any.whl` from the [Releases page](https://github.com/aokoshi/gemcode/releases).
 2. Install it:
    ```bash
    pip install gemcode-1.0.0-py3-none-any.whl

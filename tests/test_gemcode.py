@@ -124,3 +124,34 @@ def test_adaptive_thinking_router() -> None:
         last_tools=[],
         had_error=False,
     ) == "xhigh"
+
+def test_tui_mounts_and_handles_slash_commands(tmp_path: Path) -> None:
+    import asyncio
+    from unittest.mock import MagicMock
+
+    from gemcode.agent import GemcodeAgent
+    from gemcode.config import GemcodeConfig
+    from gemcode.tui import ChatInput, GemcodeTUI, ThinkingBanner
+
+    async def _run() -> None:
+        agent = GemcodeAgent(
+            client=MagicMock(),
+            config=GemcodeConfig(),
+            sandbox=ToolSandbox(tmp_path),
+        )
+        app = GemcodeTUI(agent=agent, workspace=tmp_path)
+        async with app.run_test() as pilot:
+            banner = app.query_one("#thinking-banner", ThinkingBanner)
+            assert banner.has_class("hidden")
+
+            banner.start("high")
+            assert not banner.has_class("hidden")
+            banner.stop()
+            assert banner.has_class("hidden")
+
+            inp = app.query_one("#prompt-input", ChatInput)
+            inp.insert("/think high")
+            await pilot.press("enter")
+            assert agent.router.override == "high"
+
+    asyncio.run(_run())
