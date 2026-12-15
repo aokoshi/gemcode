@@ -1,8 +1,9 @@
-"""Agent loop, adaptive thinking router for gemini-4-hydrogen, and 429 retry handler."""
+"""Agent loop, adaptive thinking router for gemini-4-hydrogen, and 429/503 retry handler."""
 
 from __future__ import annotations
 
 import random
+import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -21,9 +22,11 @@ from gemcode.tools import (
     get_gemini_tools,
 )
 
-PermissionDecision = Literal_Decision = str  # "y" | "n" | "all"
 PermissionCallback = Callable[[str, dict[str, Any], MutationPreview], str]
 ToolLogCallback = Callable[[str, dict[str, Any], str], None]
+ThinkingCallback = Callable[[bool, str, str], None]
+UsageCallback = Callable[[TokenUsage], None]
+RetryCallback = Callable[[str], None]
 
 COMPLEX_KEYWORDS: tuple[str, ...] = (
     "architect",
@@ -59,6 +62,7 @@ class TurnResult:
     thinking_level_used: str
     model_used: str
     steps: int
+    interrupted: bool = False
 
 
 class ThinkingRouter:
@@ -96,9 +100,7 @@ class ThinkingRouter:
                 return "high"
             return "low"
 
-        # Fast low-thinking routing when purely exploring/searching
         if last_tools and all(t in READ_ONLY_TOOLS for t in last_tools):
-            # Transition to high thinking once we have read lines and are ready to synthesize/patch
             if "read_lines" in last_tools and any(k in lowered for k in COMPLEX_KEYWORDS):
                 return "high"
             return "low"
@@ -121,6 +123,9 @@ class GemcodeAgent:
         auto_approve_all: bool = False,
         permission_callback: PermissionCallback | None = None,
         tool_log_callback: ToolLogCallback | None = None,
+        thinking_callback: ThinkingCallback | None = None,
+        usage_callback: UsageCallback | None = None,
+        retry_callback: RetryCallback | None = None,
     ) -> None:
         self.client = client
         self.config = config
@@ -139,6 +144,9 @@ class GemcodeAgent:
         self.auto_approve_all = auto_approve_all or config.auto_approve_writes
         self.permission_callback = permission_callback
         self.tool_log_callback = tool_log_callback
+        self.thinking_callback = thinking_callback
+        self.usage_callback = usage_callback
+        self.retry_callback = retry_callback
         self.usage = TokenUsage()
         self.tools = get_gemini_tools()
         self.system_instruction = build_system_instruction(
@@ -152,10 +160,28 @@ class GemcodeAgent:
     def clear_history(self) -> None:
         self.context.clear()
 
+    def _notify_retry(self, message: str) -> None:
+        if self.retry_callback is not None:
+            self.retry_callback(message)
+        else:
+            print(message)
+
+    @staticmethod
+    def _sleep_interruptible(
+        seconds: float,
+        cancel_event: threading.Event | None,
+    ) -> None:
+        deadline = time.monotonic() + seconds
+        while time.monotonic() < deadline:
+            if cancel_event is not None and cancel_event.is_set():
+                raise InterruptedError("Interrupted by user.")
+            time.sleep(min(0.15, max(0.0, deadline - time.monotonic())))
+
     def _call_with_backoff(
         self,
         contents: list[types.Content],
         thinking_level: str,
+        cancel_event: threading.Event | None = None,
     ) -> types.GenerateContentResponse:
         """Call Gemini with exponential backoff + jitter, falling back to lite on 503."""
         models_to_try = [self.model]
@@ -177,6 +203,8 @@ class GemcodeAgent:
             )
 
             for attempt in range(self.config.max_retries):
+                if cancel_event is not None and cancel_event.is_set():
+                    raise InterruptedError("Interrupted by user.")
                 try:
                     return self.client.models.generate_content(
                         model=model_name,
@@ -194,21 +222,27 @@ class GemcodeAgent:
                         raise
                     if attempt == self.config.max_retries - 1:
                         if model_name != models_to_try[-1]:
-                            print(
-                                f"  [fallback] {model_name} unavailable ({code}); "
+                            self._notify_retry(
+                                f"{model_name} unavailable ({code}); "
                                 f"trying {models_to_try[-1]}..."
                             )
                             break
                         raise
                     raw_delay = min(60.0, self.config.base_backoff_seconds * (2**attempt))
                     jittered = raw_delay * random.uniform(0.5, 1.0)
-                    print(f"  [retry {attempt + 1}] {code} from {model_name}, wait {jittered:.1f}s")
-                    time.sleep(jittered)
+                    self._notify_retry(
+                        f"[retry {attempt + 1}] {code} from {model_name}, wait {jittered:.1f}s"
+                    )
+                    self._sleep_interruptible(jittered, cancel_event)
 
         assert last_exc is not None
         raise last_exc
 
-    def run_turn(self, user_prompt: str) -> TurnResult:
+    def run_turn(
+        self,
+        user_prompt: str,
+        cancel_event: threading.Event | None = None,
+    ) -> TurnResult:
         """Execute a complete user turn across sequential/parallel tool calls."""
         current_turn_contents: list[types.Content] = [
             types.Content(
@@ -222,100 +256,138 @@ class GemcodeAgent:
         last_thinking_level = "low"
         final_text = ""
         steps = 0
+        interrupted = False
 
-        for step in range(self.config.max_tool_steps):
-            steps = step + 1
-            last_thinking_level = self.router.select_level(
-                user_prompt=user_prompt,
-                step_index=step,
-                last_tools=last_tools,
-                had_error=had_error,
-            )
+        try:
+            for step in range(self.config.max_tool_steps):
+                if cancel_event is not None and cancel_event.is_set():
+                    interrupted = True
+                    final_text = "Interrupted by user."
+                    break
 
-            full_contents = self.context.build_contents(current_turn_contents)
-            response = self._call_with_backoff(full_contents, last_thinking_level)
-            self.usage.record(response.usage_metadata)
-
-            if not response.candidates or response.candidates[0].content is None:
-                final_text = response.text or "(No response returned by model.)"
-                break
-
-            # Preserve exact Content (including thought_signature on functionCall parts)
-            model_content = response.candidates[0].content
-            current_turn_contents.append(model_content)
-
-            fn_calls = [
-                part.function_call
-                for part in (model_content.parts or [])
-                if part.function_call is not None
-            ]
-
-            if not fn_calls:
-                final_text = response.text or ""
-                break
-
-            response_parts: list[types.Part] = []
-            last_tools = []
-            had_error = False
-
-            for fc in fn_calls:
-                tool_name = fc.name or ""
-                tool_args = dict(fc.args) if fc.args else {}
-                last_tools.append(tool_name)
-
-                result_dict = self._execute_gated_tool(tool_name, tool_args)
-                if "error" in result_dict or (
-                    tool_name == "run_shell" and result_dict.get("exit_code", 0) != 0
-                ):
-                    had_error = True
-
-                summary_target = tool_args.get("path") or tool_args.get("command") or ""
-                status = result_dict.get("status") or (
-                    "err" if "error" in result_dict else "ok"
+                steps = step + 1
+                last_thinking_level = self.router.select_level(
+                    user_prompt=user_prompt,
+                    step_index=step,
+                    last_tools=last_tools,
+                    had_error=had_error,
                 )
-                event_note = f"{tool_name}({str(summary_target)[:40]})->{status}"
-                tool_events.append(event_note)
 
-                if (
-                    tool_name in ("patch_file", "create_or_delete_file")
-                    and "error" not in result_dict
-                    and "path" in result_dict
-                ):
-                    self.context.record_modified_file(str(result_dict["path"]))
+                if self.thinking_callback is not None:
+                    phase = "Reasoning" if step == 0 else "Synthesizing"
+                    self.thinking_callback(True, last_thinking_level, phase)
 
-                if self.tool_log_callback is not None:
-                    self.tool_log_callback(tool_name, tool_args, str(status))
-
-                response_parts.append(
-                    types.Part.from_function_response(
-                        name=tool_name,
-                        response=result_dict,
+                full_contents = self.context.build_contents(current_turn_contents)
+                try:
+                    response = self._call_with_backoff(
+                        full_contents,
+                        last_thinking_level,
+                        cancel_event=cancel_event,
                     )
+                except InterruptedError:
+                    interrupted = True
+                    final_text = "Interrupted by user."
+                    break
+                finally:
+                    if self.thinking_callback is not None:
+                        self.thinking_callback(False, last_thinking_level, "")
+
+                self.usage.record(response.usage_metadata)
+                if self.usage_callback is not None:
+                    self.usage_callback(self.usage)
+
+                if not response.candidates or response.candidates[0].content is None:
+                    final_text = response.text or "(No response returned by model.)"
+                    break
+
+                model_content = response.candidates[0].content
+                current_turn_contents.append(model_content)
+
+                fn_calls = [
+                    part.function_call
+                    for part in (model_content.parts or [])
+                    if part.function_call is not None
+                ]
+
+                if not fn_calls:
+                    final_text = response.text or ""
+                    break
+
+                response_parts: list[types.Part] = []
+                last_tools = []
+                had_error = False
+
+                for fc in fn_calls:
+                    if cancel_event is not None and cancel_event.is_set():
+                        interrupted = True
+                        final_text = "Interrupted by user."
+                        break
+
+                    tool_name = fc.name or ""
+                    tool_args = dict(fc.args) if fc.args else {}
+                    last_tools.append(tool_name)
+
+                    result_dict = self._execute_gated_tool(tool_name, tool_args)
+                    if "error" in result_dict or (
+                        tool_name == "run_shell" and result_dict.get("exit_code", 0) != 0
+                    ):
+                        had_error = True
+
+                    summary_target = tool_args.get("path") or tool_args.get("command") or ""
+                    status = result_dict.get("status") or (
+                        "err" if "error" in result_dict else "ok"
+                    )
+                    event_note = f"{tool_name}({str(summary_target)[:40]})->{status}"
+                    tool_events.append(event_note)
+
+                    if (
+                        tool_name in ("patch_file", "create_or_delete_file")
+                        and "error" not in result_dict
+                        and "path" in result_dict
+                    ):
+                        self.context.record_modified_file(str(result_dict["path"]))
+
+                    if self.tool_log_callback is not None:
+                        self.tool_log_callback(tool_name, tool_args, str(status))
+
+                    response_parts.append(
+                        types.Part.from_function_response(
+                            name=tool_name,
+                            response=result_dict,
+                        )
+                    )
+
+                if interrupted:
+                    break
+
+                current_turn_contents.append(
+                    types.Content(role="user", parts=response_parts)
                 )
+            else:
+                final_text = (
+                    f"Stopped after reaching max_tool_steps={self.config.max_tool_steps}."
+                )
+        finally:
+            if self.thinking_callback is not None:
+                self.thinking_callback(False, last_thinking_level, "")
 
-            current_turn_contents.append(
-                types.Content(role="user", parts=response_parts)
+        if not interrupted:
+            self.context.finalize_turn(
+                TurnRecord(
+                    user_text=user_prompt,
+                    contents=current_turn_contents,
+                    tool_events=tool_events,
+                    final_answer=final_text,
+                ),
+                client=self.client,
             )
-        else:
-            final_text = (
-                f"Stopped after reaching max_tool_steps={self.config.max_tool_steps}."
-            )
-
-        self.context.finalize_turn(
-            TurnRecord(
-                user_text=user_prompt,
-                contents=current_turn_contents,
-                tool_events=tool_events,
-                final_answer=final_text,
-            ),
-            client=self.client,
-        )
 
         return TurnResult(
             text=final_text,
             thinking_level_used=last_thinking_level,
             model_used=self.model,
             steps=steps,
+            interrupted=interrupted,
         )
 
     def _execute_gated_tool(self, name: str, args: dict[str, Any]) -> dict[str, Any]:
