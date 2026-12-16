@@ -7,12 +7,20 @@ name = "gemcode"
 version = "1.1.0"
 description = "Token-efficient terminal AI coding agent built natively for Google Gemini."
 readme = "README.md"
-license = { file = "LICENSE" }
+license = { text = "MIT" }
 requires-python = ">=3.11"
 authors = [
-  { name = "gemcode contributors" }
+  { name = "Yelnur Pashanov" }
 ]
-keywords = ["gemini", "ai", "coding-agent", "cli", "developer-tools"]
+keywords = [
+  "gemini",
+  "google-genai",
+  "ai",
+  "coding-agent",
+  "cli",
+  "tui",
+  "developer-tools",
+]
 classifiers = [
   "Development Status :: 4 - Beta",
   "Environment :: Console",
@@ -24,6 +32,7 @@ classifiers = [
   "Programming Language :: Python :: 3.12",
   "Programming Language :: Python :: 3.13",
   "Topic :: Software Development :: Code Generators",
+  "Topic :: Software Development :: Libraries :: Python Modules",
 ]
 dependencies = [
   "google-genai>=2.30.1",
@@ -35,9 +44,17 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = [
+  "build>=1.2.1",
   "pytest>=8.2.0",
   "ruff>=0.6.0",
+  "twine>=5.1.0",
 ]
+
+[project.urls]
+Homepage = "https://github.com/aokoshi/gemcode"
+Repository = "https://github.com/aokoshi/gemcode"
+Issues = "https://github.com/aokoshi/gemcode/issues"
+Changelog = "https://github.com/aokoshi/gemcode/blob/main/CHANGELOG.md"
 
 [project.scripts]
 gemcode = "gemcode.cli:app"

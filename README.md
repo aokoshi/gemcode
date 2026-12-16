@@ -109,9 +109,23 @@ For deeper technical details, see [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)
 
 ## Installation & Setup Guide
 
-### 1. Clone and Install
+### 1. Quick Install via PyPI (Recommended)
 
-**Standard Editable Install (Linux / macOS / Windows):**
+Install `gemcode` globally in an isolated environment using [`pipx`](https://pipx.pypa.io/):
+
+```bash
+pipx install gemcode
+```
+
+Or install directly with `pip`:
+
+```bash
+pip install gemcode
+```
+
+*(Optional: Install [`ripgrep`](https://github.com/BurntSushi/ripgrep) (`rg`) for faster regex search across large repositories; `gemcode` automatically falls back to pure Python when `rg` is absent.)*
+
+### 2. Development / From Source
 
 ```bash
 git clone https://github.com/aokoshi/gemcode.git
@@ -131,27 +145,40 @@ Activate the virtual environment:
   ```
   *(If PowerShell blocks script execution, run `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` once.)*
 
-Install `gemcode`:
+Install in editable mode with development tools:
 
 ```bash
-pip install -e .
+pip install -e ".[dev]"
 ```
 
-**Alternative: Install Globally with `pipx`:**
+*(You can also download `.whl` / `.tar.gz` artifacts directly from the [GitHub Releases](https://github.com/aokoshi/gemcode/releases) page.)*
 
-```bash
-pipx install git+https://github.com/aokoshi/gemcode.git
-```
+---
 
-**Alternative: Install from GitHub Releases:**
+### 3. Get a Free Gemini API Key
 
-Download the `.whl` artifact from the [Releases page](https://github.com/aokoshi/gemcode/releases) and install with:
+1. Visit [Google AI Studio](https://aistudio.google.com/).
+2. Sign in and generate an API key.
+3. Export `GEMINI_API_KEY` in your environment:
 
-```bash
-pip install gemcode-1.1.0-py3-none-any.whl
-```
-
-*(Optional: Install [`ripgrep`](https://github.com/BurntSushi/ripgrep) (`rg`) for faster code search on large repositories; `gemcode` automatically falls back to pure Python when `rg` is absent.)*
+- **Linux / macOS (`bash` / `zsh`):**
+  ```bash
+  export GEMINI_API_KEY="your-api-key-here"
+  ```
+- **Windows (PowerShell — current session):**
+  ```powershell
+  $env:GEMINI_API_KEY="your-api-key-here"
+  ```
+- **Windows (PowerShell — permanent for your user account):**
+  ```powershell
+  [Environment]::SetEnvironmentVariable("GEMINI_API_KEY", "your-api-key-here", "User")
+  ```
+- **Windows (CMD — current session / permanent):**
+  ```cmd
+  set GEMINI_API_KEY=your-api-key-here
+  setx GEMINI_API_KEY "your-api-key-here"
+  ```
+  *(Restart your terminal after running `setx` or `[Environment]::SetEnvironmentVariable`.)*
 
 ---
 

@@ -13,6 +13,7 @@ from rich.panel import Panel
 from rich.prompt import Prompt
 from rich.syntax import Syntax
 
+from gemcode import __version__
 from gemcode.agent import GemcodeAgent
 from gemcode.config import ThinkingLevel, load_config, resolve_api_key
 from gemcode.tools import MutationPreview, ToolSandbox
@@ -99,8 +100,20 @@ def main(
             help="Allow file and shell tools to access any directory on disk.",
         ),
     ] = False,
+    version: Annotated[
+        bool,
+        typer.Option(
+            "--version",
+            "-V",
+            help="Show gemcode version and exit.",
+        ),
+    ] = False,
 ) -> None:
     """Launch gemcode TUI (or run single-shot with --prompt)."""
+    if version:
+        console.print(f"gemcode v{__version__}")
+        raise typer.Exit(code=0)
+
     api_key = resolve_api_key()
     if not api_key:
         console.print(
@@ -141,7 +154,12 @@ def main(
             permission_callback=_prompt_permission_cli,
             tool_log_callback=_log_tool_step_cli,
         )
-        result = agent.run_turn(prompt)
+        try:
+            result = agent.run_turn(prompt)
+        except Exception as exc:
+            console.print(f"[bold red]API/Agent Error:[/] {exc}")
+            raise typer.Exit(code=1) from exc
+
         console.print()
         console.print(Markdown(result.text))
         u = agent.usage
