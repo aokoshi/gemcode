@@ -3,7 +3,7 @@ requires = ["hatchling>=1.25.0"]
 build-backend = "hatchling.build"
 
 [project]
-name = "gemcode"
+name = "gemcode-ai"
 version = "1.1.0"
 description = "Token-efficient terminal AI coding agent built natively for Google Gemini."
 readme = "README.md"

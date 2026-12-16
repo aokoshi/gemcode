@@ -114,13 +114,13 @@ For deeper technical details, see [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)
 Install `gemcode` globally in an isolated environment using [`pipx`](https://pipx.pypa.io/):
 
 ```bash
-pipx install gemcode
+pipx install gemcode-ai
 ```
 
 Or install directly with `pip`:
 
 ```bash
-pip install gemcode
+pip install gemcode-ai
 ```
 
 *(Optional: Install [`ripgrep`](https://github.com/BurntSushi/ripgrep) (`rg`) for faster regex search across large repositories; `gemcode` automatically falls back to pure Python when `rg` is absent.)*

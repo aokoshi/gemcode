@@ -11,7 +11,7 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: pypi
-      url: https://pypi.org/p/gemcode
+      url: https://pypi.org/p/gemcode-ai
     permissions:
       id-token: write
       contents: read
