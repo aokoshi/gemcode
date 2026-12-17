@@ -182,33 +182,6 @@ pip install -e ".[dev]"
 
 ---
 
-### 2. Get a Free Gemini API Key
-
-1. Visit [Google AI Studio](https://aistudio.google.com/).
-2. Sign in and generate an API key.
-3. Export `GEMINI_API_KEY` in your environment:
-
-- **Linux / macOS (`bash` / `zsh`):**
-  ```bash
-  export GEMINI_API_KEY="your-api-key-here"
-  ```
-- **Windows (PowerShell — current session):**
-  ```powershell
-  $env:GEMINI_API_KEY="your-api-key-here"
-  ```
-- **Windows (PowerShell — permanent for your user account):**
-  ```powershell
-  [Environment]::SetEnvironmentVariable("GEMINI_API_KEY", "your-api-key-here", "User")
-  ```
-- **Windows (CMD — current session / permanent):**
-  ```cmd
-  set GEMINI_API_KEY=your-api-key-here
-  setx GEMINI_API_KEY "your-api-key-here"
-  ```
-  *(Restart your terminal after running `setx` or `[Environment]::SetEnvironmentVariable`.)*
-
----
-
 ## User Guide & Controls
 
 ### Launching `gemcode`
